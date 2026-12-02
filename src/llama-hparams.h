@@ -108,6 +108,8 @@ struct llama_hparams {
 
     uint32_t n_shortconv_l_cache  = 0;
     uint32_t n_sconv_channels     = 0;
+    // qwen3looped: per-sequence recurrent state of the Engram ShortConv, one buffer per loop
+    uint32_t n_embd_r_engram      = 0;
 
     std::array<uint32_t, LLAMA_MAX_LAYERS> n_head_arr;
     std::array<uint32_t, LLAMA_MAX_LAYERS> n_head_kv_arr;

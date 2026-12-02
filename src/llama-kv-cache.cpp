@@ -2215,6 +2215,26 @@ void llama_kv_cache::get_prev_tokens(const llama_ubatch & ubatch, uint32_t n, st
     }
 }
 
+void llama_kv_cache::set_input_window_cells(ggml_tensor * dst, const llama_ubatch * ubatch, uint32_t window) const {
+    GGML_ASSERT(dst->type == GGML_TYPE_I32);
+    GGML_ASSERT(dst->ne[0] == (int64_t) window && dst->ne[1] == (int64_t) ubatch->n_tokens);
+    GGML_ASSERT(ggml_backend_buffer_is_host(dst->buffer));
+
+    int32_t * data = (int32_t *) dst->data;
+    std::fill(data, data + (size_t) window*ubatch->n_tokens, -1);
+
+    for (uint32_t i = 0; i < ubatch->n_tokens; ++i) {
+        const llama_seq_id seq_id = ubatch->seq_id[i][0];
+        const auto & sp = v_cells[seq_to_stream[seq_id]].seq_pos_get(seq_id);
+
+        const llama_pos p1 = ubatch->pos[i];
+        uint32_t j = 0;
+        for (auto it = sp.lower_bound({ p1 - (llama_pos) window + 1, 0 }); it != sp.end() && it->first <= p1 && j < window; ++it) {
+            data[(size_t) i*window + j++] = (int32_t) it->second;
+        }
+    }
+}
+
 size_t llama_kv_cache::total_size() const {
     size_t size = 0;
 
@@ -3266,6 +3286,10 @@ void llama_kv_cache_context::set_input_kpool(ggml_tensor * pool_idxs, ggml_tenso
 
 void llama_kv_cache_context::set_input_relative_pos(ggml_tensor * dst, const llama_ubatch * ubatch, uint32_t extent) const {
     kv->set_input_relative_pos(dst, ubatch, extent);
+}
+
+void llama_kv_cache_context::set_input_window_cells(ggml_tensor * dst, const llama_ubatch * ubatch, uint32_t window) const {
+    kv->set_input_window_cells(dst, ubatch, window);
 }
 
 void llama_kv_cache_context::get_prev_tokens(const llama_ubatch & ubatch, uint32_t n, std::vector<llama_token> & res) const {

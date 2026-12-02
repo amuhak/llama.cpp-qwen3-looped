@@ -340,6 +340,17 @@ static bool tensor_allows_quantization(const llama_model_quantize_params * param
         quantize &= name.find(".loop_")               == std::string::npos;
     }
 
+    // qwen3looped: per-loop norms, residual scales and rank-16 LoRAs, the CSA2 indexer projections, the Engram gate and
+    // the exit gate stay unquantized; the Engram table follows --tensor-type (q8_0 keeps it at ~0.5 GB)
+    if (arch == LLM_ARCH_QWEN3_LOOPED) {
+        quantize &= name.find("_norm_loop.weight") == std::string::npos;
+        quantize &= name.find(".loop_res_")        == std::string::npos;
+        quantize &= name.find("_lora_")            == std::string::npos;
+        quantize &= name.find(".csa2_")            == std::string::npos;
+        quantize &= name.find(".engram_")          == std::string::npos;
+        quantize &= name.find("exit_gate")         == std::string::npos;
+    }
+
     // zaya1: the top-1 router and the grouped conv kernels stay F32
     if (arch == LLM_ARCH_ZAYA1) {
         quantize &= name.find("ffn_router_")  == std::string::npos;

@@ -191,6 +191,7 @@ static const std::map<llm_arch, const char *> LLM_ARCH_NAMES = {
     { LLM_ARCH_RICURSIVE,        "ricursive"        },
     { LLM_ARCH_INKLING2,         "inkling2"         },
     { LLM_ARCH_INKLING2_LOOP,    "inkling2_loop"    },
+    { LLM_ARCH_QWEN3_LOOPED,     "qwen3looped"      },
     { LLM_ARCH_DOMYN_EDGE,       "domynedge"        },
     { LLM_ARCH_UNKNOWN,          "(unknown)"        },
 };
@@ -298,6 +299,12 @@ static const std::map<llm_kv, const char *> LLM_KV_NAMES = {
     { LLM_KV_LOOP_COUNT,                        "%s.loop.count"                        },
     { LLM_KV_LOOP_GATE_RANK,                    "%s.loop.gate_rank"                    },
     { LLM_KV_LOOP_VARYING,                      "%s.loop.varying"                      },
+    { LLM_KV_LOOP_ANCHOR_MIX,                   "%s.loop.anchor_mix"                   },
+    { LLM_KV_CSA2_TOP_K,                        "%s.csa2.top_k"                        },
+    { LLM_KV_CSA2_LOCAL_WINDOW,                 "%s.csa2.local_window"                 },
+    { LLM_KV_ENGRAM_NGRAM_ORDERS,               "%s.engram.ngram_orders"               },
+    { LLM_KV_ENGRAM_TABLE_SIZES,                "%s.engram.table_sizes"                },
+    { LLM_KV_ENGRAM_HASH_CONSTS,                "%s.engram.hash_consts"                },
     { LLM_KV_METIS_PASS_COUNT,                  "%s.metis.pass_count"                  },
     { LLM_KV_METIS_MEMORY_LENGTH,               "%s.metis.memory_length"               },
     { LLM_KV_METIS_ROUTE_LENGTH,                "%s.metis.route_length"                },
@@ -620,6 +627,31 @@ static const std::map<llm_tensor, const char *> LLM_TENSOR_NAMES = {
     { LLM_TENSOR_LOOP_FFN_CTRL_DOWN,                     "blk.%d.loop_ffn_ctrl_down" },
     { LLM_TENSOR_LOOP_FFN_CTRL_GAIN,                     "blk.%d.loop_ffn_ctrl_gain" },
     { LLM_TENSOR_LOOP_FFN_CTRL_FORGET,                   "blk.%d.loop_ffn_ctrl_forget" },
+    { LLM_TENSOR_LOOP_ATTN_NORM,                         "blk.%d.attn_norm_loop" },
+    { LLM_TENSOR_LOOP_FFN_NORM,                          "blk.%d.ffn_norm_loop" },
+    { LLM_TENSOR_LOOP_RES_ATTN,                          "blk.%d.loop_res_attn" },
+    { LLM_TENSOR_LOOP_RES_FFN,                           "blk.%d.loop_res_ffn" },
+    { LLM_TENSOR_LOOP_Q_LORA_A,                          "blk.%d.attn_q_lora_a" },
+    { LLM_TENSOR_LOOP_Q_LORA_B,                          "blk.%d.attn_q_lora_b" },
+    { LLM_TENSOR_LOOP_OUT_LORA_A,                        "blk.%d.attn_output_lora_a" },
+    { LLM_TENSOR_LOOP_OUT_LORA_B,                        "blk.%d.attn_output_lora_b" },
+    { LLM_TENSOR_LOOP_GATE_LORA_A,                       "blk.%d.ffn_gate_lora_a" },
+    { LLM_TENSOR_LOOP_GATE_LORA_B,                       "blk.%d.ffn_gate_lora_b" },
+    { LLM_TENSOR_LOOP_UP_LORA_A,                         "blk.%d.ffn_up_lora_a" },
+    { LLM_TENSOR_LOOP_UP_LORA_B,                         "blk.%d.ffn_up_lora_b" },
+    { LLM_TENSOR_LOOP_DOWN_LORA_A,                       "blk.%d.ffn_down_lora_a" },
+    { LLM_TENSOR_LOOP_DOWN_LORA_B,                       "blk.%d.ffn_down_lora_b" },
+    { LLM_TENSOR_CSA2_Q_IDX,                             "blk.%d.csa2_q_idx" },
+    { LLM_TENSOR_CSA2_K_IDX_T,                           "blk.%d.csa2_k_idx_t" },
+    { LLM_TENSOR_LOOP_ENGRAM_Q,                          "blk.%d.engram_q" },
+    { LLM_TENSOR_LOOP_ENGRAM_K,                          "blk.%d.engram_k" },
+    { LLM_TENSOR_LOOP_ENGRAM_V,                          "blk.%d.engram_v" },
+    { LLM_TENSOR_LOOP_ENGRAM_OUT,                        "blk.%d.engram_out" },
+    { LLM_TENSOR_LOOP_ENGRAM_Q_NORM,                     "blk.%d.engram_q_norm" },
+    { LLM_TENSOR_LOOP_ENGRAM_K_NORM,                     "blk.%d.engram_k_norm" },
+    { LLM_TENSOR_LOOP_ENGRAM_CONV,                       "blk.%d.engram_conv" },
+    { LLM_TENSOR_LOOP_ENGRAM_TABLE,                      "engram_table" },
+    { LLM_TENSOR_LOOP_EXIT_GATE,                         "exit_gate" },
     { LLM_TENSOR_STREAM_EMBD,                            "stream_embd" },
     { LLM_TENSOR_DEPTH_MEM_STATE_WRITE,                  "depth_mem_state_write" },
     { LLM_TENSOR_DEPTH_MEM_META_WRITE,                   "depth_mem_meta_write" },
@@ -1321,6 +1353,31 @@ static const std::map<llm_tensor, llm_tensor_info> LLM_TENSOR_INFOS = {
     {LLM_TENSOR_LOOP_FFN_CTRL_DOWN,         {LLM_TENSOR_LAYER_REPEATING, GGML_OP_MUL_MAT}},
     {LLM_TENSOR_LOOP_FFN_CTRL_GAIN,         {LLM_TENSOR_LAYER_REPEATING, GGML_OP_MUL_MAT}},
     {LLM_TENSOR_LOOP_FFN_CTRL_FORGET,       {LLM_TENSOR_LAYER_REPEATING, GGML_OP_MUL_MAT}},
+    {LLM_TENSOR_LOOP_ATTN_NORM,             {LLM_TENSOR_LAYER_REPEATING, GGML_OP_MUL}},
+    {LLM_TENSOR_LOOP_FFN_NORM,              {LLM_TENSOR_LAYER_REPEATING, GGML_OP_MUL}},
+    {LLM_TENSOR_LOOP_RES_ATTN,              {LLM_TENSOR_LAYER_REPEATING, GGML_OP_MUL}},
+    {LLM_TENSOR_LOOP_RES_FFN,               {LLM_TENSOR_LAYER_REPEATING, GGML_OP_MUL}},
+    {LLM_TENSOR_LOOP_Q_LORA_A,              {LLM_TENSOR_LAYER_REPEATING, GGML_OP_MUL_MAT}},
+    {LLM_TENSOR_LOOP_Q_LORA_B,              {LLM_TENSOR_LAYER_REPEATING, GGML_OP_MUL_MAT}},
+    {LLM_TENSOR_LOOP_OUT_LORA_A,            {LLM_TENSOR_LAYER_REPEATING, GGML_OP_MUL_MAT}},
+    {LLM_TENSOR_LOOP_OUT_LORA_B,            {LLM_TENSOR_LAYER_REPEATING, GGML_OP_MUL_MAT}},
+    {LLM_TENSOR_LOOP_GATE_LORA_A,           {LLM_TENSOR_LAYER_REPEATING, GGML_OP_MUL_MAT}},
+    {LLM_TENSOR_LOOP_GATE_LORA_B,           {LLM_TENSOR_LAYER_REPEATING, GGML_OP_MUL_MAT}},
+    {LLM_TENSOR_LOOP_UP_LORA_A,             {LLM_TENSOR_LAYER_REPEATING, GGML_OP_MUL_MAT}},
+    {LLM_TENSOR_LOOP_UP_LORA_B,             {LLM_TENSOR_LAYER_REPEATING, GGML_OP_MUL_MAT}},
+    {LLM_TENSOR_LOOP_DOWN_LORA_A,           {LLM_TENSOR_LAYER_REPEATING, GGML_OP_MUL_MAT}},
+    {LLM_TENSOR_LOOP_DOWN_LORA_B,           {LLM_TENSOR_LAYER_REPEATING, GGML_OP_MUL_MAT}},
+    {LLM_TENSOR_CSA2_Q_IDX,                 {LLM_TENSOR_LAYER_REPEATING, GGML_OP_MUL_MAT}},
+    {LLM_TENSOR_CSA2_K_IDX_T,               {LLM_TENSOR_LAYER_REPEATING, GGML_OP_MUL_MAT}},
+    {LLM_TENSOR_LOOP_ENGRAM_Q,              {LLM_TENSOR_LAYER_REPEATING, GGML_OP_MUL_MAT}},
+    {LLM_TENSOR_LOOP_ENGRAM_K,              {LLM_TENSOR_LAYER_REPEATING, GGML_OP_MUL_MAT}},
+    {LLM_TENSOR_LOOP_ENGRAM_V,              {LLM_TENSOR_LAYER_REPEATING, GGML_OP_MUL_MAT}},
+    {LLM_TENSOR_LOOP_ENGRAM_OUT,            {LLM_TENSOR_LAYER_REPEATING, GGML_OP_MUL_MAT}},
+    {LLM_TENSOR_LOOP_ENGRAM_Q_NORM,         {LLM_TENSOR_LAYER_REPEATING, GGML_OP_MUL}},
+    {LLM_TENSOR_LOOP_ENGRAM_K_NORM,         {LLM_TENSOR_LAYER_REPEATING, GGML_OP_MUL}},
+    {LLM_TENSOR_LOOP_ENGRAM_CONV,           {LLM_TENSOR_LAYER_REPEATING, GGML_OP_SSM_CONV}},
+    {LLM_TENSOR_LOOP_ENGRAM_TABLE,          {LLM_TENSOR_LAYER_INPUT, GGML_OP_GET_ROWS}},
+    {LLM_TENSOR_LOOP_EXIT_GATE,             {LLM_TENSOR_LAYER_OUTPUT, GGML_OP_MUL_MAT}},
     {LLM_TENSOR_STREAM_EMBD,                {LLM_TENSOR_LAYER_OUTPUT, GGML_OP_ADD}},
     {LLM_TENSOR_DEPTH_MEM_STATE_WRITE,      {LLM_TENSOR_LAYER_OUTPUT, GGML_OP_MUL_MAT}},
     {LLM_TENSOR_DEPTH_MEM_META_WRITE,       {LLM_TENSOR_LAYER_OUTPUT, GGML_OP_MUL_MAT}},
@@ -1522,6 +1579,7 @@ bool llm_arch_is_hybrid(const llm_arch & arch) {
         case LLM_ARCH_ZONOS3:
         case LLM_ARCH_INKLING2:
         case LLM_ARCH_INKLING2_LOOP:
+        case LLM_ARCH_QWEN3_LOOPED:
             return true;
         default:
             return false;
@@ -1661,6 +1719,7 @@ bool llama_arch_supports_save(llm_arch arch) {
         case LLM_ARCH_CLEF: // the head tensors are not saved
         case LLM_ARCH_CLEF_OMNI:
         case LLM_ARCH_INKLING2_LOOP: // the loop tensors are not saved and the cache slots are expanded at load
+        case LLM_ARCH_QWEN3_LOOPED:  // loop, CSA2 and Engram tensors are not saved
         case LLM_ARCH_VLLM_DECISION2:
             return false;
         default:

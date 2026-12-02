@@ -361,7 +361,8 @@ llama_context::llama_context(
         cparams.fused_kv_rows = false;
 
         const char * LLAMA_KV_ROWS_DISABLE = getenv("LLAMA_KV_ROWS_DISABLE");
-        if (!LLAMA_KV_ROWS_DISABLE) {
+        // qwen3looped: the CSA2 top-k picks and local-window cells index the whole cache, not compacted rows
+        if (!LLAMA_KV_ROWS_DISABLE && model.arch != LLM_ARCH_QWEN3_LOOPED) {
             cparams.auto_fkvr = cparams.kv_unified;
         } else {
             LLAMA_LOG_INFO("%s: LLAMA_KV_ROWS_DISABLE set, disabling kv_rows\n", __func__);

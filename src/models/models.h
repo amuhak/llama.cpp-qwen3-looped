@@ -624,6 +624,75 @@ struct llama_model_qwen3 : public llama_model_base {
     std::unique_ptr<llm_graph_context> build_arch_graph(const llm_graph_params & params) const override;
 };
 
+// Qwen3-0.6B upcycled with a looped core (UpLoop + Depth-V2 per-loop norms/LoRA), Engram n-gram memory
+// fetched once and re-gated on every loop, and cross-loop CSA2 sparse attention (Full -> Reindex):
+// the loops of a core layer share the KV that loop 0 wrote, each loop picks its own top-k cells
+struct llama_model_qwen3_looped : public llama_model_base {
+    llama_model_qwen3_looped(const struct llama_model_params & params) : llama_model_base(params) {}
+    void load_arch_hparams(llama_model_loader & ml) override;
+    void load_arch_tensors(llama_model_loader & ml) override;
+
+    enum { LORA_Q, LORA_OUT, LORA_GATE, LORA_UP, LORA_DOWN, LORA_COUNT };
+
+    struct loop_layer {
+        ggml_tensor * attn_norm = nullptr; // [n_embd, n_loops - 1], the norms of loops 1..n_loops-1
+        ggml_tensor * ffn_norm  = nullptr; // [n_embd, n_loops - 1]
+        ggml_tensor * res_attn  = nullptr; // [n_loops]
+        ggml_tensor * res_ffn   = nullptr; // [n_loops]
+        ggml_tensor * lora_a[LORA_COUNT] = {}; // [n_in, rank, n_loops - 1]
+        ggml_tensor * lora_b[LORA_COUNT] = {}; // [rank, n_out, n_loops - 1], LoRA scale folded in
+        ggml_tensor * q_idx   = nullptr;   // [n_embd, n_idx]
+        ggml_tensor * k_idx_t = nullptr;   // [n_idx, n_embd_k_gqa], W_k_idx^T
+    };
+
+    struct engram_gate {
+        ggml_tensor * wq = nullptr, * wk = nullptr, * wv = nullptr, * wout = nullptr;
+        ggml_tensor * q_norm = nullptr, * k_norm = nullptr;
+        ggml_tensor * conv = nullptr; // [d_conv + 1, n_embd]
+    };
+
+    uint32_t loop_start = 0;
+    uint32_t loop_end   = 0;
+    uint32_t n_loops    = 1;
+    float    anchor_mix = 0.0f;
+
+    uint32_t csa2_top_k  = 0;
+    uint32_t csa2_window = 0;
+
+    int64_t engram_d_conv = 0;
+    std::vector<uint32_t> engram_orders;
+    std::vector<uint32_t> engram_sizes;
+    std::vector<uint64_t> engram_consts; // m0, m1, m2, seed per head
+    std::vector<uint32_t> engram_offs;   // first row of each head in engram_table
+
+    std::vector<loop_layer>    loop_layers;
+    engram_gate                engram;
+    ggml_tensor * engram_table = nullptr; // [head_dim, sum(engram_sizes)]
+    ggml_tensor * exit_gate   = nullptr;
+    ggml_tensor * exit_gate_b = nullptr;
+
+    // table rows [n_head, n_tokens] of the ubatch, prev holds the 2 tokens before each token
+    void engram_hash(const llama_ubatch & ubatch, const std::vector<llama_token> & prev, std::vector<int32_t> & ids) const;
+
+    struct graph : public llm_graph_context {
+        graph(const llm_graph_params & params);
+
+        // attention of layer il; k_cur == nullptr attends to the cells that loop 0 wrote, without writing
+        ggml_tensor * build_looped_attn(llm_graph_input_attn_kv * inp, ggml_tensor * q, ggml_tensor * k_cur, ggml_tensor * v_cur,
+                ggml_tensor * kq_mask, int il);
+        ggml_tensor * build_loop_lora(ggml_tensor * cur, const loop_layer & ll, int which, int r);
+        ggml_tensor * build_layer(llm_graph_input_attn_kv * inp, ggml_tensor * cur, ggml_tensor * inp_pos, int il, int r,
+                ggml_tensor * inp_out_ids);
+        ggml_tensor * build_csa2_mask(llm_graph_input_attn_kv * inp, ggml_tensor * cur_norm, int il);
+
+        // set when the cache holds more than csa2_top_k cells: I32 [csa2_window, n_tokens] local-window cells
+        ggml_tensor * csa2_window_cells = nullptr;
+        ggml_tensor * csa2_kq_mask_f32  = nullptr;
+    };
+
+    std::unique_ptr<llm_graph_context> build_arch_graph(const llm_graph_params & params) const override;
+};
+
 // Qwen3 with the decision head of vllm-sr Decision 2.0: one score per option
 struct llama_model_vllm_decision2 : public llama_model_qwen3 {
     llama_model_vllm_decision2(const struct llama_model_params & params) : llama_model_qwen3(params) {}

@@ -271,6 +271,10 @@ public:
     // note: used by n-gram input embeddings
     void get_prev_tokens(const llama_ubatch & ubatch, uint32_t n, std::vector<llama_token> & res) const;
 
+    // dst I32 [window, n_tokens]: the cells of each token's sequence at positions [pos - window + 1, pos], -1 padded
+    // note: used by the local window of CSA2 sparse attention (qwen3looped)
+    void set_input_window_cells(ggml_tensor * dst, const llama_ubatch * ubatch, uint32_t window) const;
+
 private:
     const llama_model & model;
     const llama_hparams & hparams;
@@ -469,6 +473,9 @@ public:
 
     // see llama_kv_cache::get_prev_tokens()
     void get_prev_tokens(const llama_ubatch & ubatch, uint32_t n, std::vector<llama_token> & res) const;
+
+    // see llama_kv_cache::set_input_window_cells()
+    void set_input_window_cells(ggml_tensor * dst, const llama_ubatch * ubatch, uint32_t window) const;
 
 private:
     llama_memory_status status;
